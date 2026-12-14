@@ -132,7 +132,13 @@ def protein_picker(c: Ctx, key: str, label: str = "Protein", state_key: str = "p
     index = options.index(current) if current in options else None
     if index is None and len(options) == 1:
         index = 0
-        ss[state_key] = options[0]
+        ss[state_key] = current = options[0]
+    if wkey in ss and ss[wkey] != current:
+        # Follow a protein chosen elsewhere, e.g. named by the sidebar search. Set through the Session State
+        # API so that the box shows it too; the value then comes from there, and index 0 avoids Streamlit's
+        # warning about a default next to a value set that way.
+        ss[wkey] = current
+        index = 0
     return st.selectbox(label, options, index=index, key=wkey, on_change=changed,
                         format_func=lambda i: protein_label(by_idx.loc[i]), placeholder="Choose a protein")
 
@@ -282,7 +288,10 @@ def protein_page() -> None:
     c = ctx()
     st.subheader("Protein page")
     help_box("Protein page", "One protein across cell types.\n\n"
-             "- Pick a protein (the list follows the sidebar search). The page address gets `?protein=<name>`, so "
+             "- Pick a protein (the list follows the sidebar search). A search term that names exactly one "
+             "protein, such as a gene symbol, shows that protein as soon as it is entered with Enter; a term "
+             "that matches several proteins leaves the choice to the list.\n"
+             "- The page address gets `?protein=<name>`, so "
              "the view can be shared or linked (gene symbol, analysis name or UniProt accession all work).\n"
              "- **Detection rate** by cell type, and **ln(1+intensity)** of the cells where it is detected.\n"
              "- **UMAP overlay**: not-detected cells grey; detected cells coloured by ln(1+intensity) (default), "
@@ -333,15 +342,16 @@ def protein_page() -> None:
     if second:
         p2 = protein_picker(c, "protein_page_pick2", "Second protein", state_key="protein2", sync_url=False)
         cols = st.columns(2)
+        # Own keys: the two charts are identical when the same protein is chosen twice.
         with cols[0]:
             fig, _, _ = overlay_figure(c, pidx, mode, clip)
-            st.plotly_chart(fig, width="stretch")
+            st.plotly_chart(fig, width="stretch", key="protein_page_overlay_first")
         with cols[1]:
             if p2 is None:
                 st.info("Choose a second protein above.")
             else:
                 fig, _, _ = overlay_figure(c, p2, mode, clip)
-                st.plotly_chart(fig, width="stretch")
+                st.plotly_chart(fig, width="stretch", key="protein_page_overlay_second")
     else:
         fig, _, _ = overlay_figure(c, pidx, mode, clip)
         st.plotly_chart(fig, width="stretch")
@@ -677,9 +687,13 @@ def _cmp_one_protein(cmp, dsets: list[Dataset], group: dict, shared: pd.DataFram
             ss["protein"] = idx
             st.query_params["protein"] = ss["cmp_protein"]
 
-    if ss.get("cmp_protein") not in options or (current in options and ss.get("cmp_protein") != current):
-        ss.pop("cmp_protein", None)       # follow the protein chosen on the other pages
     index = options.index(current) if current in options else 0
+    if "cmp_protein" in ss and (ss["cmp_protein"] not in options
+                                or (current in options and ss["cmp_protein"] != current)):
+        # Follow the protein chosen on the other pages or named by the sidebar search. Set through the Session
+        # State API so that the box shows it too; index 0 then only avoids Streamlit's duplicate-value warning.
+        ss["cmp_protein"] = options[index]
+        index = 0
     name = st.selectbox("Protein", options, index=index, key="cmp_protein", on_change=changed,
                         format_func=lambda n: protein_label(by_name.loc[n]))
     p = by_name.loc[name]

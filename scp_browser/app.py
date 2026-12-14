@@ -13,7 +13,7 @@ from __future__ import annotations
 import streamlit as st
 
 from . import pages
-from .data import APP_DIR, CONFIG_DIR, ID_FIELDS, find_protein, load_config, load_dataset, types_key
+from .data import APP_DIR, CONFIG_DIR, ID_FIELDS, exact_protein, find_protein, load_config, load_dataset, types_key
 
 
 @st.cache_resource(show_spinner=False)
@@ -54,6 +54,20 @@ def _dataset_key(app_cfg: dict, app_key: str) -> str:
     return conds[ss["condition"]]
 
 
+def _search_changed() -> None:
+    """Choose the protein that the new sidebar search names exactly, so the protein pages show it at once.
+
+    Runs when the search term is entered (Enter, or leaving the box) or the ID field is changed. A term
+    that names no protein, or several, leaves the chosen protein as it is: the pickers list the matches.
+    """
+    ss = st.session_state
+    ds = load_dataset(ss["dataset_key"])
+    idx = exact_protein(ds.proteins, ss.get("id_field", "gene"), ss.get("search_term", ""))
+    if idx is not None:
+        ss["protein"] = idx
+        st.query_params["protein"] = ds.proteins.loc[idx, "protein"]
+
+
 def _sidebar(ds, app_cfg: dict) -> None:
     cfg = ds.cfg
     with st.sidebar:
@@ -70,9 +84,11 @@ def _sidebar(ds, app_cfg: dict) -> None:
         if ls.description:
             st.caption(ls.description)
         st.multiselect("Cell type(s)", ls.order, default=ls.order, key=types_key(ds.key, ls.key))
-        st.selectbox("Protein ID field", list(ID_FIELDS), format_func=ID_FIELDS.get, key="id_field")
-        st.text_input("Search term (contains)", key="search_term",
-                      help="Filters the protein table and the protein pickers.")
+        st.selectbox("Protein ID field", list(ID_FIELDS), format_func=ID_FIELDS.get, key="id_field",
+                     on_change=_search_changed)
+        st.text_input("Search term (contains)", key="search_term", on_change=_search_changed,
+                      help="Filters the protein table and the protein pickers. A term that names exactly one "
+                           "protein (for example a gene symbol), entered with Enter, selects that protein.")
         st.markdown("**Thresholds**")
         st.slider("Core detection in selected cell type (≥ Y%)", 0, 100, 50, 5, key="core_pct")
         st.slider("Max presence in other cell types (≤ X%)", 0, 100, 0, 5, key="unique_max_pct",

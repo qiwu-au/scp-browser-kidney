@@ -242,6 +242,37 @@ def search_proteins(ds: Dataset, field_key: str, term: str) -> pd.DataFrame:
     return search_frame(ds.proteins, field_key, term)
 
 
+def exact_protein(p: pd.DataFrame, field_key: str, term: str) -> int | None:
+    """protein_idx of the one protein that ``term`` names exactly (case-insensitive), else None.
+
+    Gene field: any gene symbol of the protein group, or the analysis name. Accession field: any
+    accession of the group. Description field: the whole description. When several proteins match,
+    the one whose first gene symbol, analysis name or first accession equals the term is taken if it
+    is the only one. A term that only appears inside other names (Nos1 inside Nos1ap) names nothing.
+    """
+    t = (term or "").strip().lower()
+    if not t:
+        return None
+
+    def listed(col: str) -> pd.Series:
+        items = ";" + p[col].fillna("").str.lower().str.replace(r"\s*;\s*", ";", regex=True).str.strip() + ";"
+        return items.str.contains(";" + t + ";", regex=False)
+
+    name = p["protein"].fillna("").str.lower() == t
+    if field_key == "gene":
+        hit = listed("gene_symbols_all") | name
+        first = (p["gene_symbol"].fillna("").str.lower() == t) | name
+    elif field_key == "accession":
+        hit = listed("protein_group")
+        first = p["first_accession"].fillna("").str.lower() == t
+    else:
+        hit = first = p["description"].fillna("").str.strip().str.lower() == t
+    idx = p.loc[hit, "protein_idx"]
+    if len(idx) > 1:
+        idx = p.loc[hit & first, "protein_idx"]
+    return int(idx.iloc[0]) if len(idx) == 1 else None
+
+
 def protein_label(row) -> str:
     gene = row["gene_symbol"] or row["protein"]
     desc = row["description"]
